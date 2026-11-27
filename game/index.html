@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Updrift — a gravity-flip voxel sandbox</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%230b1220'/%3E%3Cpath d='M8 3l3 4H5z' fill='%237ef2ff'/%3E%3Cpath d='M8 13L5 9h6z' fill='%23ffc978'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --ink: #eaf4ff;
+    --dim: #9db0c9;
+    --cyan: #7ef2ff;
+    --amber: #ffc978;
+    --panel: rgba(9, 15, 30, 0.72);
+    --edge: rgba(126, 242, 255, 0.28);
+  }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden; background: #070b16; color: var(--ink);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-user-select: none; user-select: none;
+  }
+  #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  .hidden { display: none !important; }
+
+  /* ---------- HUD ---------- */
+  #hud { position: fixed; inset: 0; pointer-events: none; }
+  #hud .top {
+    position: absolute; top: 16px; left: 16px; right: 16px;
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  }
+  .brandchip {
+    font-weight: 800; letter-spacing: 0.22em; font-size: 13px; padding: 8px 12px;
+    border: 1px solid var(--edge); border-radius: 8px; background: var(--panel);
+    color: var(--cyan); text-shadow: 0 0 14px rgba(126, 242, 255, 0.55);
+  }
+  .stats { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+  .card {
+    background: var(--panel); border: 1px solid rgba(160, 190, 220, 0.18);
+    border-radius: 10px; padding: 8px 12px; min-width: 92px;
+    backdrop-filter: blur(3px);
+  }
+  .card .k { font-size: 10px; letter-spacing: 0.16em; color: var(--dim); text-transform: uppercase; }
+  .card .v { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: 18px; font-weight: 700; }
+  .pips { display: flex; gap: 4px; margin-top: 5px; }
+  .pip { width: 14px; height: 14px; border-radius: 3px; transform: rotate(45deg); background: rgba(160, 190, 220, 0.16); border: 1px solid rgba(160, 190, 220, 0.3); }
+  .pip.on { background: var(--cyan); border-color: #d6fdff; box-shadow: 0 0 10px rgba(126, 242, 255, 0.85); }
+  .gravity-up { color: var(--cyan); }
+  .gravity-down { color: var(--amber); }
+
+  #crosshair {
+    position: absolute; left: 50%; top: 50%; width: 18px; height: 18px;
+    transform: translate(-50%, -50%); opacity: 0.85;
+  }
+  #crosshair::before, #crosshair::after {
+    content: ""; position: absolute; background: rgba(255, 255, 255, 0.85);
+    box-shadow: 0 0 6px rgba(0, 0, 0, 0.8);
+  }
+  #crosshair::before { left: 8px; top: 0; width: 2px; height: 18px; }
+  #crosshair::after { left: 0; top: 8px; width: 18px; height: 2px; }
+
+  #hotbar {
+    position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
+    display: flex; gap: 6px; padding: 7px; border-radius: 12px;
+    background: rgba(9, 15, 30, 0.66); border: 1px solid rgba(160, 190, 220, 0.18);
+  }
+  .slot {
+    position: relative; width: 46px; height: 46px; border-radius: 7px;
+    border: 2px solid rgba(160, 190, 220, 0.22); background: rgba(20, 30, 48, 0.7);
+    display: flex; align-items: flex-end; justify-content: center; overflow: hidden;
+  }
+  .slot i { position: absolute; inset: 6px; border-radius: 4px; box-shadow: inset 0 -8px 12px rgba(0, 0, 0, 0.32); }
+  .slot b { position: relative; font-family: ui-monospace, Menlo, monospace; font-size: 10px; color: rgba(255, 255, 255, 0.82); text-shadow: 0 1px 2px #000; padding-bottom: 2px; }
+  .slot.sel { border-color: var(--cyan); box-shadow: 0 0 0 1px rgba(126, 242, 255, 0.5), 0 0 18px rgba(126, 242, 255, 0.35); }
+  #slotname {
+    position: absolute; left: 50%; bottom: 82px; transform: translateX(-50%);
+    font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--cyan);
+    text-shadow: 0 1px 6px #000; transition: opacity 0.5s; opacity: 0;
+  }
+
+  #flip {
+    position: absolute; right: 18px; bottom: 20px; pointer-events: auto;
+    background: linear-gradient(180deg, rgba(126, 242, 255, 0.22), rgba(126, 242, 255, 0.06));
+    border: 1px solid rgba(126, 242, 255, 0.55); color: var(--cyan);
+    border-radius: 12px; padding: 12px 16px; font: inherit; font-weight: 800;
+    letter-spacing: 0.12em; font-size: 13px; cursor: pointer; text-align: center;
+    box-shadow: 0 0 22px rgba(126, 242, 255, 0.18);
+  }
+  #flip span { display: block; font-size: 10px; letter-spacing: 0.1em; color: var(--dim); font-weight: 600; margin-top: 3px; }
+  #flip:hover { background: rgba(126, 242, 255, 0.28); }
+
+  #toast {
+    position: absolute; left: 50%; top: 22%; transform: translate(-50%, -50%);
+    font-size: 15px; font-weight: 700; letter-spacing: 0.06em; color: var(--ink);
+    background: rgba(9, 15, 30, 0.7); border: 1px solid var(--edge);
+    padding: 8px 14px; border-radius: 9px; opacity: 0; transition: opacity 0.35s;
+  }
+  #toast.show { opacity: 1; }
+
+  #lockhint {
+    position: absolute; left: 50%; top: 56%; transform: translateX(-50%);
+    font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim);
+    background: rgba(9, 15, 30, 0.6); padding: 6px 12px; border-radius: 8px;
+  }
+
+  /* ---------- full screens ---------- */
+  .screen {
+    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at 50% 38%, rgba(10, 18, 36, 0.42), rgba(5, 8, 16, 0.88) 72%);
+  }
+  .panel {
+    width: min(760px, 88vw); padding: 34px 38px;
+    background: linear-gradient(180deg, rgba(13, 21, 40, 0.9), rgba(8, 13, 26, 0.94));
+    border: 1px solid rgba(126, 242, 255, 0.22); border-radius: 18px;
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    text-align: center;
+  }
+  h1 {
+    margin: 0; font-size: clamp(48px, 8vw, 84px); letter-spacing: 0.24em; font-weight: 900;
+    color: #f2fbff; text-shadow: 0 0 28px rgba(126, 242, 255, 0.5), 0 4px 0 rgba(10, 40, 60, 0.7);
+    padding-left: 0.24em;
+  }
+  .tagline { margin: 6px 0 0; color: var(--cyan); letter-spacing: 0.18em; font-size: 12px; text-transform: uppercase; }
+  .rule { height: 1px; margin: 22px auto; width: 60%; background: linear-gradient(90deg, transparent, rgba(126, 242, 255, 0.45), transparent); }
+  .pitch { color: #cfe0f2; font-size: 15px; line-height: 1.6; margin: 0 auto 20px; max-width: 58ch; }
+  .keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(158px, 1fr)); gap: 8px 10px; text-align: left; margin: 0 auto 24px; max-width: 620px; }
+  .keys div { font-size: 13px; color: #cfe0f2; background: rgba(255, 255, 255, 0.035); border: 1px solid rgba(160, 190, 220, 0.12); border-radius: 8px; padding: 7px 10px; }
+  .keys kbd {
+    font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: var(--cyan);
+    background: rgba(126, 242, 255, 0.1); border: 1px solid rgba(126, 242, 255, 0.3);
+    border-radius: 4px; padding: 1px 5px; margin-right: 6px;
+  }
+  .btn {
+    pointer-events: auto; cursor: pointer; font: inherit; font-weight: 800; letter-spacing: 0.16em;
+    text-transform: uppercase; font-size: 14px; color: #04121a; border: 0; border-radius: 12px;
+    padding: 14px 40px; background: linear-gradient(180deg, #b6f8ff, #55d8ef);
+    box-shadow: 0 10px 30px rgba(85, 216, 239, 0.35);
+  }
+  .btn:hover { background: linear-gradient(180deg, #d6fdff, #7ef2ff); }
+  .btn.ghost {
+    background: transparent; color: var(--ink); border: 1px solid rgba(160, 190, 220, 0.35);
+    box-shadow: none; padding: 13px 26px;
+  }
+  .meta { margin-top: 16px; font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: var(--dim); letter-spacing: 0.06em; }
+  .meta b { color: var(--cyan); font-weight: 600; }
+  .foot { margin-top: 20px; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: #6c7f99; }
+
+  .endstats { display: flex; gap: 22px; justify-content: center; margin: 20px 0 24px; }
+  .endstats div { text-align: center; }
+  .endstats .k { font-size: 10px; letter-spacing: 0.18em; color: var(--dim); text-transform: uppercase; }
+  .endstats .v { font-family: ui-monospace, Menlo, monospace; font-size: 26px; font-weight: 800; }
+  .win h2 { color: var(--cyan); }
+  .lose h2 { color: #ff9a8c; }
+  .endhint { font-size: 12px; color: var(--dim); letter-spacing: 0.08em; }
+
+  /* The title screen is a poster: text on the left, the two islands on the right. */
+  #title-screen {
+    justify-content: flex-start; padding: 0 6vw;
+    background: linear-gradient(100deg, rgba(4, 7, 14, 0.95) 0%, rgba(4, 7, 14, 0.78) 36%, rgba(4, 7, 14, 0.2) 66%, rgba(4, 7, 14, 0) 92%);
+  }
+  #title-screen .panel {
+    width: min(560px, 92vw); padding: 30px 34px; text-align: left;
+    background: rgba(8, 13, 26, 0.74); backdrop-filter: blur(3px);
+  }
+  #title-screen h1 { font-size: clamp(40px, 5.6vw, 68px); }
+  #title-screen .tagline { margin-left: 0; }
+  #title-screen .pitch { margin-left: 0; }
+  #title-screen .keys { grid-template-columns: 1fr 1fr; }
+  #title-screen .meta, #title-screen .foot { text-align: left; }
+</style>
+</head>
+<body>
+<canvas id="view" aria-label="Updrift: a first-person voxel sandbox where you flip gravity to build on both sides of the world"></canvas>
+
+<div id="hud" class="hidden">
+  <div class="top">
+    <div class="brandchip">UPDRIFT</div>
+    <div class="stats">
+      <div class="card">
+        <div class="k">Sky crystals</div>
+        <div class="v"><span id="crystal-count">0</span> / <span id="crystal-total">6</span></div>
+        <div class="pips" id="pips"></div>
+      </div>
+      <div class="card"><div class="k">Timer</div><div class="v" id="timer">0:00</div></div>
+      <div class="card"><div class="k">Altitude</div><div class="v" id="altitude">0</div></div>
+      <div class="card"><div class="k">Gravity</div><div class="v" id="gravity">DOWN</div></div>
+    </div>
+  </div>
+  <div id="crosshair"></div>
+  <div id="toast" aria-live="polite"></div>
+  <div id="lockhint" class="hidden">click to look</div>
+  <div id="slotname"></div>
+  <div id="hotbar"></div>
+  <button id="flip" type="button">FLIP GRAVITY<span>or press G</span></button>
+</div>
+
+<div id="title-screen" class="screen">
+  <div class="panel">
+    <h1>UPDRIFT</h1>
+    <p class="tagline">a gravity-flip voxel sandbox</p>
+    <div class="rule"></div>
+    <p class="pitch">
+      Two islands share one sky: a warm one under your boots and a cold inverted one hanging above.
+      Press <b>G</b> to fall upward. Build, mine and bridge on both faces — then gather the six sky crystals
+      before the void takes you.
+    </p>
+    <div class="keys">
+      <div><kbd>W A S D</kbd>move</div>
+      <div><kbd>Shift</kbd>sprint</div>
+      <div><kbd>Mouse</kbd>look around</div>
+      <div><kbd>Left click</kbd>break block</div>
+      <div><kbd>Right / F</kbd>place block</div>
+      <div><kbd>Space</kbd>jump</div>
+      <div><kbd>G</kbd>flip gravity</div>
+      <div><kbd>1–8 / wheel</kbd>pick a block</div>
+      <div><kbd>R</kbd>restart</div>
+    </div>
+    <button id="start" class="btn" type="button">Start drifting</button>
+    <div class="meta">seed <b id="seed-label">—</b> &nbsp;·&nbsp; best run <b id="best-label">—</b></div>
+    <div class="foot">made for make.fun · make-minecraft-01</div>
+  </div>
+</div>
+
+<div id="end-screen" class="screen hidden">
+  <div class="panel">
+    <h2 id="end-title" style="margin:0; font-size: clamp(34px, 6vw, 56px); letter-spacing: 0.14em;">LOST TO THE VOID</h2>
+    <p id="end-sub" class="pitch" style="margin-top:10px;">The sky keeps what it catches.</p>
+    <div class="endstats">
+      <div><div class="k">Crystals</div><div class="v" id="end-crystals">0 / 6</div></div>
+      <div><div class="k">Time</div><div class="v" id="end-time">0:00</div></div>
+      <div><div class="k">Highest place</div><div class="v" id="end-height">0</div></div>
+    </div>
+    <button id="again" class="btn" type="button">Drift again</button>
+    <div class="endhint" style="margin-top:16px;">press R to restart</div>
+  </div>
+</div>
+
+<script src="./vendor/three.min.js"></script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
